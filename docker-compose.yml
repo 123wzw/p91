@@ -1,0 +1,80 @@
+version: '3.8'
+
+services:
+  timescaledb:
+    image: timescale/timescaledb:latest-pg14
+    container_name: digital-twin-timescaledb
+    environment:
+      POSTGRES_DB: digitaltwin
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: password123
+    ports:
+      - "5432:5432"
+    volumes:
+      - timescaledb_data:/var/lib/postgresql/data
+      - ./backend/db/init.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - digital-twin-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U admin -d digitaltwin"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: digital-twin-backend
+    environment:
+      - NODE_ENV=production
+      - DB_HOST=timescaledb
+      - DB_PORT=5432
+      - DB_NAME=digitaltwin
+      - DB_USER=admin
+      - DB_PASSWORD=password123
+      - WS_PORT=3001
+    ports:
+      - "3001:3001"
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+    networks:
+      - digital-twin-network
+    volumes:
+      - ./backend:/app
+      - /app/node_modules
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: digital-twin-frontend
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
+    networks:
+      - digital-twin-network
+
+  fault-analysis:
+    build:
+      context: ./fault-analysis-service
+      dockerfile: Dockerfile
+    container_name: digital-twin-fault-analysis
+    ports:
+      - "8000:8000"
+    environment:
+      - HOST=0.0.0.0
+      - PORT=8000
+    networks:
+      - digital-twin-network
+    volumes:
+      - ./fault-analysis-service:/app
+
+networks:
+  digital-twin-network:
+    driver: bridge
+
+volumes:
+  timescaledb_data:
